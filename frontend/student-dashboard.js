@@ -9,21 +9,25 @@ let currentFilter = 'all';
 
 // Theme system
 const themes = {
-    blue: { name: 'Blue', class: 'theme-blue' },
-    pink: { name: 'Pink', class: 'theme-pink' },
-    purple: { name: 'Purple', class: 'theme-purple' },
-    green: { name: 'Green', class: 'theme-green' },
-    orange: { name: 'Orange', class: 'theme-orange' },
-    red: { name: 'Red', class: 'theme-red' },
-    cyan: { name: 'Cyan', class: 'theme-cyan' },
-    indigo: { name: 'Indigo', class: 'theme-indigo' }
+    blue: { name: 'Blue', class: 'theme-blue', rgb: '37, 99, 235' },
+    pink: { name: 'Pink', class: 'theme-pink', rgb: '236, 72, 153' },
+    purple: { name: 'Purple', class: 'theme-purple', rgb: '139, 92, 246' },
+    green: { name: 'Green', class: 'theme-green', rgb: '16, 185, 129' },
+    orange: { name: 'Orange', class: 'theme-orange', rgb: '245, 158, 11' },
+    red: { name: 'Red', class: 'theme-red', rgb: '239, 68, 68' },
+    cyan: { name: 'Cyan', class: 'theme-cyan', rgb: '6, 182, 212' },
+    indigo: { name: 'Indigo', class: 'theme-indigo', rgb: '99, 102, 241' }
 };
 
 let currentTheme = 'blue';
+let filteredTeams = [];
 
 // Initialize
 document.addEventListener('DOMContentLoaded', () => {
     initializeTheme();
+    initializeDarkMode();
+    initializeTextSize();
+    initializeReduceMotion();
     checkAuth();
     initializeSocketIO();
     setupEventListeners();
@@ -38,8 +42,70 @@ function checkAuth() {
         return;
     }
     
-    document.getElementById('user-name').textContent = user.name;
+    // Update profile information in Settings
+    updateProfileInfo();
     loadDashboard();
+}
+
+function updateProfileInfo() {
+    // Wait a bit to ensure DOM is ready
+    setTimeout(() => {
+        // Update profile name
+        const profileName = document.getElementById('profile-name');
+        if (profileName && user && user.name) {
+            profileName.textContent = user.name;
+        } else if (profileName) {
+            profileName.textContent = 'Not available';
+        }
+        
+        // Update profile email
+        const profileEmail = document.getElementById('profile-email');
+        if (profileEmail && user && user.email) {
+            profileEmail.textContent = user.email;
+        } else if (profileEmail) {
+            profileEmail.textContent = 'Not available';
+        }
+        
+        // Extract and display university from email domain
+        const profileUniversity = document.getElementById('profile-university');
+        if (profileUniversity && user && user.email) {
+            const university = extractUniversityFromEmail(user.email);
+            profileUniversity.textContent = university;
+        } else if (profileUniversity) {
+            profileUniversity.textContent = 'Not specified';
+        }
+    }, 100);
+}
+
+function extractUniversityFromEmail(email) {
+    if (!email) return 'Not specified';
+    
+    // Extract domain from email (e.g., student@university.edu -> university.edu)
+    const parts = email.split('@');
+    if (parts.length < 2) return 'Not specified';
+    
+    const domain = parts[1].toLowerCase();
+    
+    // Common university email domains
+    if (domain.includes('edu')) {
+        // Remove common suffixes to get university name
+        let university = domain
+            .replace(/\.edu$/, '')
+            .replace(/\.ac\./, '.')
+            .replace(/^mail\.|^email\.|^webmail\./, '');
+        
+        // Capitalize first letter of each word
+        university = university.split('.').map(part => 
+            part.charAt(0).toUpperCase() + part.slice(1)
+        ).join(' ');
+        
+        return university || 'Educational Institution';
+    }
+    
+    // If not .edu, try to format it nicely
+    return domain.split('.')
+        .map(part => part.charAt(0).toUpperCase() + part.slice(1))
+        .join(' ');
 }
 
 function initializeSocketIO() {
@@ -66,44 +132,89 @@ function setupEventListeners() {
     document.getElementById('tasks-org-view-btn').addEventListener('click', () => switchView('tasks-org'));
     document.getElementById('swipe-view-btn').addEventListener('click', () => switchView('swipe'));
     
-    // User dropdown
-    document.getElementById('user-dropdown').addEventListener('click', () => {
-        document.getElementById('user-dropdown-menu').classList.toggle('show');
-    });
+    // Settings dropdown
+    const settingsBtn = document.getElementById('settings-btn');
+    const settingsDropdown = document.getElementById('settings-dropdown');
     
-    document.addEventListener('click', (e) => {
-        if (!e.target.closest('.user-menu')) {
-            document.getElementById('user-dropdown-menu').classList.remove('show');
-        }
-        if (!e.target.closest('.theme-picker')) {
-            document.getElementById('theme-dropdown-menu').classList.remove('show');
-        }
-    });
+    if (settingsBtn && settingsDropdown) {
+        settingsBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            settingsDropdown.classList.toggle('show');
+        });
+        
+        // Close dropdown when clicking outside
+        document.addEventListener('click', (e) => {
+            if (!e.target.closest('.settings-menu')) {
+                settingsDropdown.classList.remove('show');
+            }
+            // Close help modal when clicking outside
+            if (!e.target.closest('.modal-content') && !e.target.closest('#help-link')) {
+                closeHelpModal();
+            }
+        });
+    }
     
-    // Theme dropdown
-    document.getElementById('theme-dropdown').addEventListener('click', () => {
-        document.getElementById('theme-dropdown-menu').classList.toggle('show');
-    });
-
     // Theme options
-    document.querySelectorAll('.theme-option').forEach(option => {
+    document.querySelectorAll('.theme-option-small').forEach(option => {
         option.addEventListener('click', (e) => {
             e.stopPropagation();
             const theme = option.dataset.theme;
-            if (theme === 'surprise') {
-                setRandomTheme();
-            } else {
+            if (theme) {
                 setTheme(theme);
+                updateThemeSelection(theme);
             }
-            document.getElementById('theme-dropdown-menu').classList.remove('show');
         });
     });
     
-    // Logout
-    document.getElementById('logout-btn').addEventListener('click', (e) => {
-        e.preventDefault();
-        logout();
+    // Dark mode toggle
+    const darkModeToggle = document.getElementById('dark-mode-toggle');
+    if (darkModeToggle) {
+        darkModeToggle.addEventListener('change', (e) => {
+            toggleDarkMode(e.target.checked);
+        });
+    }
+    
+    // Text size options
+    document.querySelectorAll('.text-size-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            const size = e.currentTarget.dataset.size;
+            setTextSize(size);
+        });
     });
+    
+    // Reduce motion toggle
+    const reduceMotionToggle = document.getElementById('reduce-motion-toggle');
+    if (reduceMotionToggle) {
+        reduceMotionToggle.addEventListener('change', (e) => {
+            toggleReduceMotion(e.target.checked);
+        });
+    }
+    
+    // Help link
+    const helpLink = document.getElementById('help-link');
+    if (helpLink) {
+        helpLink.addEventListener('click', (e) => {
+            e.preventDefault();
+            showHelp();
+        });
+    }
+    
+    // Logout
+    const logoutBtn = document.getElementById('logout-btn');
+    if (logoutBtn) {
+        logoutBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            logout();
+        });
+    }
+    
+    // Team search
+    const teamSearchInput = document.getElementById('team-search-input');
+    if (teamSearchInput) {
+        teamSearchInput.addEventListener('input', (e) => {
+            filterTeams(e.target.value);
+        });
+    }
     
     // Add task button
     document.getElementById('add-task-btn').addEventListener('click', () => {
@@ -185,28 +296,68 @@ async function loadDashboard() {
 function renderTeamsList(teams) {
     const teamsList = document.getElementById('teams-list');
     
+    // Store all teams for filtering
+    allTeams = teams;
+    filteredTeams = teams;
+    
     if (teams.length === 0) {
         teamsList.innerHTML = `
-            <div class="empty-state">
+            <div class="empty-state" style="padding: 2rem;">
                 <i class="fas fa-users-slash"></i>
                 <p>You are not assigned to any teams yet.</p>
-                <p style="font-size: 0.875rem;">Wait for your teacher to add you.</p>
+                <p style="font-size: 0.875rem; margin-top: 8px;">Wait for your teacher to add you.</p>
             </div>
         `;
         return;
     }
+    
+    renderTeamItems(teams);
+}
+
+function renderTeamItems(teams) {
+    const teamsList = document.getElementById('teams-list');
     
     teamsList.innerHTML = teams.map(team => {
         const progress = team.total_tasks > 0 ? Math.round((team.completed_tasks / team.total_tasks) * 100) : 0;
         return `
             <div class="team-item" onclick="selectTeam(${team.id})" data-team-id="${team.id}">
                 <h4>${team.name}</h4>
-                <p>${team.class_name}</p>
-                <p style="margin-top: 4px;"><i class="fas fa-user-tie"></i> ${team.teacher_name}</p>
-                <span class="team-badge">${progress}% Complete</span>
+                <p><i class="fas fa-graduation-cap"></i> ${team.class_name}</p>
+                <p><i class="fas fa-user-tie"></i> ${team.teacher_name}</p>
+                <div class="team-progress-bar">
+                    <div class="team-progress-fill" style="width: ${progress}%"></div>
+                </div>
+                <span class="team-badge">
+                    <i class="fas fa-check-circle"></i>
+                    ${progress}% Complete
+                </span>
             </div>
         `;
     }).join('');
+}
+
+function filterTeams(searchTerm) {
+    if (!searchTerm || searchTerm.trim() === '') {
+        filteredTeams = allTeams;
+    } else {
+        const term = searchTerm.toLowerCase().trim();
+        filteredTeams = allTeams.filter(team => 
+            team.name.toLowerCase().includes(term) ||
+            team.class_name.toLowerCase().includes(term) ||
+            team.teacher_name.toLowerCase().includes(term)
+        );
+    }
+    
+    renderTeamItems(filteredTeams);
+    
+    // Update active state for selected team
+    if (currentTeamId) {
+        document.querySelectorAll('.team-item').forEach(item => {
+            if (parseInt(item.dataset.teamId) === currentTeamId) {
+                item.classList.add('active');
+            }
+        });
+    }
 }
 
 async function selectTeam(teamId) {
@@ -214,7 +365,10 @@ async function selectTeam(teamId) {
     document.querySelectorAll('.team-item').forEach(item => {
         item.classList.remove('active');
     });
-    document.querySelector(`[data-team-id="${teamId}"]`).classList.add('active');
+    const selectedItem = document.querySelector(`[data-team-id="${teamId}"]`);
+    if (selectedItem) {
+        selectedItem.classList.add('active');
+    }
     
     currentTeamId = teamId;
     
@@ -253,6 +407,9 @@ async function loadTeamDetails(teamId) {
         renderDeadlines(data.tasks);
         loadTeamChat(teamId);
         loadTeamFiles(teamId);
+        
+        // Update hero section
+        updateHeroSection(data.tasks);
     } catch (error) {
         console.error('Load team error:', error);
         alert('Error loading team details');
@@ -274,6 +431,77 @@ function renderProgress(tasks) {
     document.getElementById('completed-tasks-count').textContent = completed;
     document.getElementById('pending-tasks-count').textContent = pending;
     document.getElementById('my-tasks-stat').textContent = myTasks;
+    
+    // Update Hero Section
+    updateHeroSection(tasks);
+}
+
+function updateHeroSection(tasks) {
+    const pendingTasks = tasks.filter(t => t.status === 'pending' || t.status === 'postponed');
+    const myPendingTasks = pendingTasks.filter(t => t.assigned_to === user.id || !t.assigned_to);
+    
+    // Calculate due soon (within 3 days)
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const threeDaysFromNow = new Date(today);
+    threeDaysFromNow.setDate(today.getDate() + 3);
+    
+    const dueSoon = tasks.filter(t => {
+        if (!t.due_date || t.status === 'completed') return false;
+        const dueDate = new Date(t.due_date);
+        dueDate.setHours(0, 0, 0, 0);
+        return dueDate >= today && dueDate <= threeDaysFromNow;
+    }).length;
+    
+    const progress = tasks.length > 0 ? Math.round((tasks.filter(t => t.status === 'completed').length / tasks.length) * 100) : 0;
+    
+    // Update hero metrics
+    const heroPendingEl = document.getElementById('hero-pending-count');
+    if (heroPendingEl) {
+        heroPendingEl.querySelector('.hero-metric-value').textContent = myPendingTasks.length;
+    }
+    
+    const heroDueSoonEl = document.getElementById('hero-due-soon-count');
+    if (heroDueSoonEl) {
+        heroDueSoonEl.querySelector('.hero-metric-value').textContent = dueSoon;
+    }
+    
+    const heroProgressEl = document.getElementById('hero-progress-percent');
+    if (heroProgressEl) {
+        heroProgressEl.querySelector('.hero-metric-value').textContent = `${progress}%`;
+    }
+    
+    // Update hero CTA text based on context
+    const heroCtaText = document.getElementById('hero-cta-text');
+    if (heroCtaText) {
+        if (myPendingTasks.length > 0) {
+            heroCtaText.textContent = `Continue Working (${myPendingTasks.length} tasks)`;
+        } else if (dueSoon > 0) {
+            heroCtaText.textContent = `View Due Soon (${dueSoon} tasks)`;
+        } else {
+            heroCtaText.textContent = 'View All Tasks';
+        }
+    }
+    
+    // Update team name in hero
+    const heroTeamName = document.getElementById('hero-team-name');
+    const projectTitle = document.getElementById('project-title');
+    if (heroTeamName && projectTitle) {
+        heroTeamName.textContent = projectTitle.textContent;
+    }
+    
+    // Update greeting based on time of day
+    const heroGreeting = document.getElementById('hero-greeting-text');
+    if (heroGreeting) {
+        const hour = new Date().getHours();
+        if (hour < 12) {
+            heroGreeting.textContent = 'Good morning!';
+        } else if (hour < 18) {
+            heroGreeting.textContent = 'Good afternoon!';
+        } else {
+            heroGreeting.textContent = 'Good evening!';
+        }
+    }
 }
 
 function renderTasks() {
@@ -294,8 +522,9 @@ function renderDeadlines(tasks) {
     if (upcomingTasks.length === 0) {
         deadlinesList.innerHTML = `
             <div class="empty-state">
-                <i class="fas fa-calendar-check"></i>
-                <p>No upcoming deadlines</p>
+                <i class="fas fa-calendar-check" style="font-size: 3rem; opacity: 0.3; margin-bottom: 1rem;"></i>
+                <h4 style="color: var(--text-secondary); margin: 0 0 0.5rem 0;">No upcoming deadlines</h4>
+                <p style="color: var(--text-tertiary); margin: 0;">You're all caught up! Great work.</p>
             </div>
         `;
         return;
@@ -303,22 +532,43 @@ function renderDeadlines(tasks) {
     
     deadlinesList.innerHTML = upcomingTasks.map(task => {
         const dueDate = new Date(task.due_date);
-        const isOverdue = dueDate < new Date();
-        const daysUntil = Math.ceil((dueDate - new Date()) / (1000 * 60 * 60 * 24));
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        dueDate.setHours(0, 0, 0, 0);
+        const isOverdue = dueDate < today;
+        const daysUntil = Math.ceil((dueDate - today) / (1000 * 60 * 60 * 24));
+        
+        let urgencyClass = 'urgency-normal';
+        let urgencyText = '';
+        if (isOverdue) {
+            urgencyClass = 'urgency-today';
+            urgencyText = 'Overdue!';
+        } else if (daysUntil === 0) {
+            urgencyClass = 'urgency-today';
+            urgencyText = 'Due today';
+        } else if (daysUntil === 1) {
+            urgencyClass = 'urgency-soon';
+            urgencyText = 'Due tomorrow';
+        } else if (daysUntil <= 3) {
+            urgencyClass = 'urgency-soon';
+            urgencyText = `Due in ${daysUntil} days`;
+        } else {
+            urgencyText = `Due in ${daysUntil} days`;
+        }
         
         return `
             <div class="deadline-item" onclick="openTaskDetail(${task.id})" style="cursor: pointer;">
                 <div>
-                    <h5>${task.title}</h5>
-                    <p style="margin-bottom: 4px;">${task.description || 'No description'}</p>
+                    <h5 style="margin: 0 0 6px 0; color: var(--text-primary);">${task.title}</h5>
+                    <p style="margin: 0 0 8px 0; color: var(--text-secondary); font-size: 0.875rem;">${task.description || 'No description'}</p>
                     <span class="task-status ${task.status}" style="font-size: 0.7rem;">${task.status.replace('_', ' ')}</span>
                 </div>
                 <div style="text-align: right;">
-                    <div class="deadline-date" style="${isOverdue ? 'color: #ef4444;' : ''}">
+                    <div class="deadline-date ${urgencyClass}">
                         <i class="fas fa-clock"></i> ${dueDate.toLocaleDateString()}
                     </div>
-                    <div style="font-size: 0.75rem; color: ${isOverdue ? '#ef4444' : '#6b7280'}; margin-top: 4px;">
-                        ${isOverdue ? 'Overdue!' : daysUntil === 0 ? 'Due today' : daysUntil === 1 ? 'Due tomorrow' : `${daysUntil} days`}
+                    <div class="${urgencyClass}" style="font-size: 0.75rem; margin-top: 4px; font-weight: 500;">
+                        ${urgencyText}
                     </div>
                 </div>
             </div>
@@ -398,9 +648,12 @@ async function loadTeamChat(teamId) {
         
         if (messages.length === 0) {
             chatContainer.innerHTML = `
-                <div class="empty-state">
-                    <i class="fas fa-comments"></i>
-                    <p>No messages yet. Start the conversation!</p>
+                <div style="text-align: center; padding: 4rem 2rem;">
+                    <i class="fas fa-comments" style="font-size: 4rem; margin-bottom: 1.5rem; color: var(--text-tertiary); opacity: 0.4;"></i>
+                    <h3 style="color: var(--text-primary); margin: 0 0 0.75rem 0; font-size: 1.5rem; font-weight: 600;">No messages yet</h3>
+                    <p style="color: var(--text-secondary); margin: 0; font-size: 1rem;">
+                        Start the conversation! Share updates, ask questions, or coordinate with your team.
+                    </p>
                 </div>
             `;
         } else {
@@ -727,10 +980,15 @@ async function loadNotes() {
         
         if (data.notes.length === 0) {
             notesList.innerHTML = `
-                <div style="text-align: center; padding: 3rem; color: #6b7280;">
-                    <i class="fas fa-sticky-note" style="font-size: 3rem; margin-bottom: 1rem; opacity: 0.5;"></i>
-                    <h3>No notes yet</h3>
-                    <p>Create your first team note to get started!</p>
+                <div style="text-align: center; padding: 4rem 2rem; background: var(--bg-primary); border-radius: 16px; border: 2px dashed var(--border-color);">
+                    <i class="fas fa-sticky-note" style="font-size: 4rem; margin-bottom: 1.5rem; color: var(--text-tertiary); opacity: 0.4;"></i>
+                    <h3 style="color: var(--text-primary); margin: 0 0 0.75rem 0; font-size: 1.5rem; font-weight: 600;">No notes yet</h3>
+                    <p style="color: var(--text-secondary); margin: 0 0 1.5rem 0; font-size: 1rem; max-width: 400px; margin-left: auto; margin-right: auto;">
+                        Start documenting decisions, ideas, and important information for your team.
+                    </p>
+                    <button onclick="openNewNoteModal()" class="hero-cta-primary" style="display: inline-flex;">
+                        <i class="fas fa-plus"></i> Create Your First Note
+                    </button>
                 </div>
             `;
         } else {
@@ -1022,9 +1280,12 @@ async function loadChatAlone() {
         
         if (messages.length === 0) {
             chatContainer.innerHTML = `
-                <div class="empty-state">
-                    <i class="fas fa-comments"></i>
-                    <p>No messages yet. Start the conversation!</p>
+                <div style="text-align: center; padding: 4rem 2rem;">
+                    <i class="fas fa-comments" style="font-size: 4rem; margin-bottom: 1.5rem; color: var(--text-tertiary); opacity: 0.4;"></i>
+                    <h3 style="color: var(--text-primary); margin: 0 0 0.75rem 0; font-size: 1.5rem; font-weight: 600;">No messages yet</h3>
+                    <p style="color: var(--text-secondary); margin: 0; font-size: 1rem;">
+                        Start the conversation! Share updates, ask questions, or coordinate with your team.
+                    </p>
                 </div>
             `;
         } else {
@@ -1064,6 +1325,13 @@ function initializeSwipeView() {
         return;
     }
     
+    // Show onboarding hint if not seen before
+    const onboardingSeen = localStorage.getItem('swipe-onboarding-seen');
+    const onboardingEl = document.getElementById('swipe-onboarding');
+    if (!onboardingSeen && onboardingEl) {
+        onboardingEl.style.display = 'block';
+    }
+    
     // If no team is selected, try to get tasks from the first available team
     if (!currentTeamId && allTeams.length > 0) {
         currentTeamId = allTeams[0].id;
@@ -1078,6 +1346,9 @@ function initializeSwipeView() {
     }
     
     const pendingTasks = allTasks.filter(t => t.status !== 'completed');
+    
+    // Update counter
+    updateSwipeCounter(0, pendingTasks.length);
     
     if (pendingTasks.length === 0) {
         document.getElementById('no-tasks-message').style.display = 'block';
@@ -1118,6 +1389,13 @@ function initializeSwipeView() {
     });
     
     console.log('Swipe view initialized with', topTasks.length, 'cards');
+}
+
+function updateSwipeCounter(current, total) {
+    const currentEl = document.getElementById('swipe-current');
+    const totalEl = document.getElementById('swipe-total');
+    if (currentEl) currentEl.textContent = current;
+    if (totalEl) totalEl.textContent = total;
 }
 
 function addSwipeListeners(card) {
@@ -1243,6 +1521,10 @@ function addSwipeListeners(card) {
             
             setTimeout(() => {
                 card.remove();
+                const remainingCards = document.querySelectorAll('.task-card');
+                const totalPending = allTasks.filter(t => t.status !== 'completed').length;
+                const remaining = remainingCards.length;
+                updateSwipeCounter(totalPending - remaining, totalPending);
                 checkIfMoreCards();
             }, 300);
         } else {
@@ -1324,9 +1606,15 @@ function renderFiles(files) {
     
     if (files.length === 0) {
         filesList.innerHTML = `
-            <div class="empty-state">
-                <i class="fas fa-folder-open"></i>
-                <p>No files uploaded yet</p>
+            <div style="text-align: center; padding: 4rem 2rem; background: var(--bg-primary); border-radius: 16px; border: 2px dashed var(--border-color);">
+                <i class="fas fa-folder-open" style="font-size: 4rem; margin-bottom: 1.5rem; color: var(--text-tertiary); opacity: 0.4;"></i>
+                <h3 style="color: var(--text-primary); margin: 0 0 0.75rem 0; font-size: 1.5rem; font-weight: 600;">No files uploaded yet</h3>
+                <p style="color: var(--text-secondary); margin: 0 0 1.5rem 0; font-size: 1rem; max-width: 400px; margin-left: auto; margin-right: auto;">
+                    Upload documents, images, or other files to share with your team. Everyone can access and download them.
+                </p>
+                <button onclick="document.getElementById('file-input').click()" class="hero-cta-primary" style="display: inline-flex;">
+                    <i class="fas fa-upload"></i> Upload Your First File
+                </button>
             </div>
         `;
         return;
@@ -1539,10 +1827,18 @@ function renderOrganizedTaskSection(tasks, containerId, type, members) {
     const container = document.getElementById(containerId);
     
     if (tasks.length === 0) {
+        const emptyMessages = {
+            'my': 'You don\'t have any assigned tasks. Great job staying on top of things!',
+            'team': 'No unassigned team tasks. All tasks have been assigned to team members.',
+            'others': 'No tasks assigned to other team members yet.'
+        };
+        
         container.innerHTML = `
-            <div class="empty-state" style="padding: 2rem;">
-                <i class="fas fa-clipboard-check" style="font-size: 2rem; color: #9ca3af;"></i>
-                <p style="color: #9ca3af; margin-top: 0.5rem;">No tasks here</p>
+            <div style="text-align: center; padding: 3rem 2rem; background: var(--bg-tertiary); border-radius: 12px; border: 1px dashed var(--border-color);">
+                <i class="fas fa-clipboard-check" style="font-size: 3rem; color: var(--text-tertiary); opacity: 0.4; margin-bottom: 1rem;"></i>
+                <p style="color: var(--text-secondary); margin: 0; font-size: 0.9375rem;">
+                    ${emptyMessages[type] || 'No tasks here'}
+                </p>
             </div>
         `;
         return;
@@ -1730,9 +2026,12 @@ async function loadTaskSubmissions(taskId) {
         
         if (data.submissions.length === 0) {
             submissionsList.innerHTML = `
-                <div class="empty-state">
-                    <i class="fas fa-inbox"></i>
-                    <p>No submissions yet</p>
+                <div style="text-align: center; padding: 3rem 2rem; background: var(--bg-tertiary); border-radius: 12px;">
+                    <i class="fas fa-inbox" style="font-size: 3rem; margin-bottom: 1rem; color: var(--text-tertiary); opacity: 0.4;"></i>
+                    <h4 style="color: var(--text-primary); margin: 0 0 0.5rem 0; font-weight: 600;">No submissions yet</h4>
+                    <p style="color: var(--text-secondary); margin: 0; font-size: 0.9375rem;">
+                        Submit your work using the form above to share it with your team.
+                    </p>
                 </div>
             `;
         } else {
@@ -1889,6 +2188,7 @@ function initializeTheme() {
     // Load saved theme from localStorage
     const savedTheme = localStorage.getItem('dashboard-theme') || 'blue';
     setTheme(savedTheme);
+    updateThemeSelection(savedTheme);
 }
 
 function setTheme(themeKey) {
@@ -1900,8 +2200,10 @@ function setTheme(themeKey) {
         document.body.classList.add(themes[themeKey].class);
         currentTheme = themeKey;
         
-        // Update UI
-        document.getElementById('current-theme').textContent = themes[themeKey].name;
+        // Set CSS variable for RGB values (for dark mode opacity)
+        if (themes[themeKey].rgb) {
+            document.documentElement.style.setProperty('--primary-color-rgb', themes[themeKey].rgb);
+        }
         
         // Save to localStorage
         localStorage.setItem('dashboard-theme', themeKey);
@@ -1911,19 +2213,227 @@ function setTheme(themeKey) {
     }
 }
 
-function setRandomTheme() {
-    const themeKeys = Object.keys(themes);
-    const randomKey = themeKeys[Math.floor(Math.random() * themeKeys.length)];
-    setTheme(randomKey);
+function updateThemeSelection(themeKey) {
+    // Update active state for theme options
+    document.querySelectorAll('.theme-option-small').forEach(option => {
+        if (option.dataset.theme === themeKey) {
+            option.classList.add('active');
+        } else {
+            option.classList.remove('active');
+        }
+    });
+}
+
+// Dark Mode Functions
+function initializeDarkMode() {
+    const savedDarkMode = localStorage.getItem('dashboard-dark-mode') === 'true';
+    const darkModeToggle = document.getElementById('dark-mode-toggle');
+    
+    if (darkModeToggle) {
+        darkModeToggle.checked = savedDarkMode;
+        toggleDarkMode(savedDarkMode);
+    }
+}
+
+function toggleDarkMode(enabled) {
+    if (enabled) {
+        document.body.classList.add('dark-mode');
+    } else {
+        document.body.classList.remove('dark-mode');
+    }
+    
+    localStorage.setItem('dashboard-dark-mode', enabled.toString());
+}
+
+// Text Size Functions
+function initializeTextSize() {
+    const savedTextSize = localStorage.getItem('dashboard-text-size') || 'default';
+    setTextSize(savedTextSize);
+}
+
+function setTextSize(size) {
+    // Remove existing text size classes
+    document.body.classList.remove('text-size-small', 'text-size-default', 'text-size-large');
+    
+    // Add new text size class
+    if (size !== 'default') {
+        document.body.classList.add(`text-size-${size}`);
+    }
+    
+    // Update active state for text size buttons
+    document.querySelectorAll('.text-size-btn').forEach(btn => {
+        if (btn.dataset.size === size) {
+            btn.classList.add('active');
+        } else {
+            btn.classList.remove('active');
+        }
+    });
+    
+    localStorage.setItem('dashboard-text-size', size);
+}
+
+// Reduce Motion Functions
+function initializeReduceMotion() {
+    const savedReduceMotion = localStorage.getItem('dashboard-reduce-motion') === 'true';
+    const reduceMotionToggle = document.getElementById('reduce-motion-toggle');
+    
+    if (reduceMotionToggle) {
+        reduceMotionToggle.checked = savedReduceMotion;
+        toggleReduceMotion(savedReduceMotion);
+    }
+}
+
+function toggleReduceMotion(enabled) {
+    if (enabled) {
+        document.body.classList.add('reduce-motion');
+    } else {
+        document.body.classList.remove('reduce-motion');
+    }
+    
+    localStorage.setItem('dashboard-reduce-motion', enabled.toString());
 }
 
 function showThemeChangeEffect() {
-    // Add a subtle animation to show theme change
-    document.body.style.transition = 'all 0.3s ease';
+    // Add a subtle animation to show theme change (only if motion not reduced)
+    if (!document.body.classList.contains('reduce-motion')) {
+        document.body.style.transition = 'all 0.3s ease';
+        
+        setTimeout(() => {
+            document.body.style.transition = '';
+        }, 300);
+    }
+}
+
+function showHelp() {
+    const helpContent = `
+        <div style="padding: 20px; max-width: 600px;">
+            <h2 style="color: var(--text-primary); margin-bottom: 20px; display: flex; align-items: center; gap: 10px;">
+                <i class="fas fa-question-circle" style="color: var(--primary-color);"></i> Help & Support
+            </h2>
+            
+            <div style="display: flex; flex-direction: column; gap: 20px;">
+                <div>
+                    <h3 style="color: var(--text-primary); margin-bottom: 10px; font-size: 1.1rem;">
+                        <i class="fas fa-th-large"></i> Dashboard
+                    </h3>
+                    <p style="color: var(--text-secondary); line-height: 1.6;">
+                        View your team progress, upcoming deadlines, and quick access to all features. Select a team from the sidebar to get started.
+                    </p>
+                </div>
+                
+                <div>
+                    <h3 style="color: var(--text-primary); margin-bottom: 10px; font-size: 1.1rem;">
+                        <i class="fas fa-tasks"></i> All Tasks
+                    </h3>
+                    <p style="color: var(--text-secondary); line-height: 1.6;">
+                        Organize and view all your tasks by team. See tasks assigned to you, team tasks, and tasks assigned to other team members.
+                    </p>
+                </div>
+                
+                <div>
+                    <h3 style="color: var(--text-primary); margin-bottom: 10px; font-size: 1.1rem;">
+                        <i class="fas fa-layer-group"></i> Swipe View
+                    </h3>
+                    <p style="color: var(--text-secondary); line-height: 1.6;">
+                        Quickly manage tasks by swiping: Right (Complete), Left (Postpone), Up (In Progress), Down (Delete).
+                    </p>
+                </div>
+                
+                <div>
+                    <h3 style="color: var(--text-primary); margin-bottom: 10px; font-size: 1.1rem;">
+                        <i class="fas fa-cog"></i> Settings
+                    </h3>
+                    <p style="color: var(--text-secondary); line-height: 1.6;">
+                        Customize your dashboard with themes, dark mode, text size, and accessibility options.
+                    </p>
+                </div>
+                
+                <div style="background: var(--bg-tertiary); padding: 16px; border-radius: 10px; border-left: 4px solid var(--primary-color);">
+                    <h4 style="color: var(--text-primary); margin-bottom: 8px; font-size: 1rem;">
+                        <i class="fas fa-lightbulb"></i> Quick Tips
+                    </h4>
+                    <ul style="color: var(--text-secondary); margin: 0; padding-left: 20px; line-height: 1.8;">
+                        <li>Search teams using the search bar in the sidebar</li>
+                        <li>Click on a task to view details and submit your work</li>
+                        <li>Use dark mode for better viewing in low light</li>
+                        <li>Adjust text size for better readability</li>
+                    </ul>
+                </div>
+                
+                <div style="margin-top: 10px;">
+                    <p style="color: var(--text-tertiary); font-size: 0.875rem;">
+                        Need more help? Contact your teacher or administrator.
+                    </p>
+                </div>
+            </div>
+        </div>
+    `;
     
-    setTimeout(() => {
-        document.body.style.transition = '';
-    }, 300);
+    // Create or update help modal
+    let helpModal = document.getElementById('help-modal');
+    if (!helpModal) {
+        helpModal = document.createElement('div');
+        helpModal.id = 'help-modal';
+        helpModal.className = 'modal';
+        helpModal.onclick = function(e) {
+            if (e.target === helpModal) {
+                closeHelpModal();
+            }
+        };
+        
+        const modalContent = document.createElement('div');
+        modalContent.className = 'modal-content';
+        modalContent.style.maxWidth = '700px';
+        modalContent.onclick = function(e) {
+            e.stopPropagation();
+        };
+        modalContent.innerHTML = helpContent;
+        
+        const closeButton = document.createElement('button');
+        closeButton.className = 'btn btn-primary';
+        closeButton.style.padding = '10px 20px';
+        closeButton.style.marginTop = '20px';
+        closeButton.innerHTML = '<i class="fas fa-times"></i> Close';
+        closeButton.onclick = closeHelpModal;
+        
+        const buttonContainer = document.createElement('div');
+        buttonContainer.style.display = 'flex';
+        buttonContainer.style.justifyContent = 'flex-end';
+        buttonContainer.appendChild(closeButton);
+        
+        modalContent.appendChild(buttonContainer);
+        helpModal.appendChild(modalContent);
+        document.body.appendChild(helpModal);
+    } else {
+        const modalContent = helpModal.querySelector('.modal-content');
+        modalContent.innerHTML = helpContent;
+        
+        const closeButton = document.createElement('button');
+        closeButton.className = 'btn btn-primary';
+        closeButton.style.padding = '10px 20px';
+        closeButton.style.marginTop = '20px';
+        closeButton.innerHTML = '<i class="fas fa-times"></i> Close';
+        closeButton.onclick = closeHelpModal;
+        
+        const buttonContainer = document.createElement('div');
+        buttonContainer.style.display = 'flex';
+        buttonContainer.style.justifyContent = 'flex-end';
+        buttonContainer.appendChild(closeButton);
+        
+        modalContent.appendChild(buttonContainer);
+    }
+    
+    // Show modal
+    helpModal.classList.add('active');
+    helpModal.style.display = 'flex';
+}
+
+function closeHelpModal() {
+    const helpModal = document.getElementById('help-modal');
+    if (helpModal) {
+        helpModal.classList.remove('active');
+        helpModal.style.display = 'none';
+    }
 }
 
 function logout() {
